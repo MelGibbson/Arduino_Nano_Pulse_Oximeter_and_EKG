@@ -1,52 +1,50 @@
-# Arduino_Nano_Pulse_Oximeter_and_EKG
-Arduino Nano pulse oximeter and EKG monitor using the MAX30102, AD8232, and a 1" OLED UI.
-# Pulsoksymetr i Monitor EKG na Arduino Nano
+# Arduino Nano Pulse Oximeter & EKG Monitor
 
-Dwutrybowy monitor sygnałów biomedycznych zbudowany w oparciu o płytkę **Arduino Nano**, optyczny czujnik pulsoksymetru **MAX30102**, jednoodprowadzeniowy moduł EKG **AD8232** oraz wyświetlacz **OLED SSD1306 1" (128×64)**. Pojedynczy przycisk pozwala przełączać się między wykresem EKG rysowanym na żywo a 20-sekundowym pomiarem tętna (BPM) oraz saturacji krwi (SpO2).
+Dual-mode biomedical signal monitor built on an **Arduino Nano** using a **MAX30102** optical pulse oximeter sensor, an **AD8232** single-lead EKG module, and a **1" (128×64) SSD1306 OLED** display. A single push button toggles between a live scrolling EKG waveform and a 20-second heart rate (BPM) and blood oxygen (SpO2) measurement.
 
-## Funkcje
+## Features
 
-- **Wykres EKG w czasie rzeczywistym:** Próbkuje wyjście analogowe modułu AD8232 z częstotliwością 100 Hz (co 10 ms) i rysuje płynny, przewijany wykres na ekranie OLED z odświeżaniem 25 FPS przez magistralę I2C 400 kHz.
-- **20-sekundowy tryb pulsoksymetru:** Oblicza tętno (BPM) oraz poziom SpO2 bezpośrednio na mikrokontrolerze za pomocą wykładniczego filtra średniej ruchomej (EMA) oddzielającego składową zmienną (AC) od stałej (DC), połączonego z progową detekcją uderzeń serca i wyznaczaniem współczynnika R.
-- **Własny interfejs OLED i obsługa błędów:** Zawiera graficzny pasek postępu, licznik wykrytych uderzeń serca w trakcie pomiaru, ekran podsumowania wyników oraz automatyczny komunikat błędu w przypadku utraty lub niestabilnego kontaktu palca z czujnikiem (< 5 poprawnych uderzeń).
-- **Przełączanie trybów jednym przyciskiem:** Przycisk na pinie `D2` z programową eliminacją drgań styków (debouncing) pozwala na szybkie przełączanie między trybem EKG a pomiarem pulsoksymetrycznym.
+- **Real-Time EKG Plotter:** Samples the AD8232 analog output at 100 Hz (10 ms intervals) and renders a continuous scrolling waveform on the OLED at 25 FPS over 400 kHz I2C.
+- **20-Second Pulse Oximeter Mode:** Computes heart rate (BPM) and SpO2 directly on the microcontroller using an exponential moving average (EMA) filter to isolate AC pulsatile components from DC baselines, paired with threshold-based beat detection and R-ratio SpO2 calculation.
+- **Custom OLED UI & Error Handling:** Features a graphical progress bar, live detected-beat counter during measurement, final result summary screen, and automatic error reporting if finger contact is lost or unstable (< 5 valid beats detected).
+- **Single-Button Mode Switching:** Debounced tactile button on pin `D2` switches cleanly between EKG mode and pulse oximeter mode.
 
-## Sprzęt i schemat połączeń
+## Hardware & Wiring
 
-### Komponenty
+### Components
 - Arduino Nano (ATmega328P)
-- Moduł pulsoksymetru i czujnika tętna MAX30102
-- Jednoodprowadzeniowy moduł EKG AD8232 + elektrody pomiarowe
-- Wyświetlacz OLED I2C SSD1306 1" (128×64, adres I2C `0x3C`)
-- Przycisk chwilowy (tact switch)
+- MAX30102 Pulse Oximeter & Heart-Rate Sensor Module
+- AD8232 Single-Lead Heart Rate Monitor Module + Electrode Pads
+- 1" (128×64) SSD1306 I2C OLED Display (I2C address `0x3C`)
+- Momentary Push Button
 
-### Wyprowadzenia (Pinout)
+### Pinout
 
-| Komponent | Pin modułu | Pin Arduino Nano | Uwagi |
+| Component | Module Pin | Arduino Nano Pin | Notes |
 | :--- | :--- | :--- | :--- |
-| **MAX30102** | `VIN` | `5V` | Sprawdzić stabilizator na płytce modułu (3.3V lub 5V) |
-| **MAX30102** | `SDA` / `SCL` | `A4` / `A5` | Wspólna magistrala I2C 400 kHz |
-| **OLED SSD1306** | `VCC` | `3.3V` lub `5V` | Adres I2C `0x3C` |
-| **OLED SSD1306** | `SDA` / `SCL` | `A4` / `A5` | Wspólna magistrala I2C 400 kHz |
-| **EKG AD8232** | `3.3V` | `3.3V` | Zalecane napięcie zasilania modułu |
-| **EKG AD8232** | `OUTPUT` | `A0` | Analogowy sygnał wyjściowy EKG |
-| **Przycisk** | `Sygnał` | `D2` | Skonfigurowany z wewnętrznym `INPUT_PULLUP` |
-| **Wszystkie moduły** | `GND` | `GND` | Wspólna masa układu |
+| **MAX30102** | `VIN` | `5V` | Check breakout regulator (3.3V or 5V) |
+| **MAX30102** | `SDA` / `SCL` | `A4` / `A5` | Shared 400 kHz I2C bus |
+| **SSD1306 OLED** | `VCC` | `3.3V` or `5V` | I2C address `0x3C` |
+| **SSD1306 OLED** | `SDA` / `SCL` | `A4` / `A5` | Shared 400 kHz I2C bus |
+| **AD8232 EKG** | `3.3V` | `3.3V` | Recommended operating voltage |
+| **AD8232 EKG** | `OUTPUT` | `A0` | Analog EKG waveform signal |
+| **Push Button** | `Signal` | `D2` | Configured with internal `INPUT_PULLUP` |
+| **All Modules** | `GND` | `GND` | Common ground |
 
-## Wymagane biblioteki
+## Required Libraries
 
-Zainstaluj poniższe biblioteki za pomocą Menedżera Bibliotek (Library Manager) w Arduino IDE:
+Install the following libraries via the Arduino IDE Library Manager:
 - **Adafruit GFX Library**
 - **Adafruit SSD1306**
 - **SparkFun MAX3010x Pulse and Proximity Sensor Library** (`MAX30105.h`)
 
-## Uruchomienie
+## Getting Started
 
-1. Podłącz czujniki, wyświetlacz OLED oraz przycisk do Arduino Nano zgodnie z powyższą tabelą połączeń.
-2. Zainstaluj wymagane biblioteki w środowisku Arduino IDE.
-3. Otwórz plik `pulsox_ekg.ino`, wybierz płytkę **Arduino Nano** w menu **Narzędzia → Płytka** i wgraj program.
-4. Gdy na ekranie pojawi się komunikat `SYSTEM GOTOWY`, naciśnij przycisk podłączony do pinu **D2**, aby w dowolnym momencie przełączać się między wykresem EKG na żywo a 20-sekundowym pomiarem SpO2/BPM.
+1. Connect the sensors, OLED display, and push button to the Arduino Nano according to the wiring table above.
+2. Install the required libraries in the Arduino IDE.
+3. Open `pulsox_ekg.ino`, select **Arduino Nano** under **Tools → Board**, and upload the firmware.
+4. Once `SYSTEM READY` appears on the screen, press the button on **D2** at any time to switch between the live EKG waveform and the 20-second SpO2/BPM measurement.
 
-## Zastrzeżenie
+## Disclaimer
 
-> **Wyłącznie do celów edukacyjnych:** Projekt jest prototypem sprzętowo-programowym stworzonym w celach edukacyjnych i demonstracyjnych. Urządzenie **nie jest** certyfikowanym wyrobem medycznym i nie może być wykorzystywane do diagnozy medycznej ani monitorowania stanu zdrowia pacjentów.
+> **Educational Use Only:** This project is an open-source hardware and embedded signal-processing prototype created for educational and demonstration purposes. It is **not** a certified medical device and must not be used for medical diagnosis or clinical monitoring.
