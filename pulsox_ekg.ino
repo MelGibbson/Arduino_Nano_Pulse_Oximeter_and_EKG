@@ -1,26 +1,27 @@
 /*
-Program do pomiaru tętna i saturacji krwi za pomocą MAX30102 oraz wyświetlania wykresu EKG.
+  Program for measuring heart rate (BPM) and blood oxygen saturation (SpO2)
+  using the MAX30102 sensor and plotting a real-time ECG waveform via AD8232.
 
-oled pin | arduino pin
-vcc        ->   5v
-gnd        ->  gnd
-sda        ->  a4
-sdl        ->  a5
-______________________
-pulsox pin | arduino pin
-gnd          ->  gnd
-sda          ->  a4
-sdl          ->  a5
-vcc          ->  5v
-________________________
-ekg pin | arduino pin
-3.3V      ->  3.3V
-gnd       ->  gnd
-output    ->  a0
-sdn       ->  3.3V
-______________________
-button 
-D2 -> gnd      
+  OLED Pin   | Arduino Pin
+  VCC       -> 5V
+  GND       -> GND
+  SDA       -> A4
+  SCL       -> A5
+  ______________________
+  MAX30102   | Arduino Pin
+  GND       -> GND
+  SDA       -> A4
+  SCL       -> A5
+  VCC       -> 5V
+  ________________________
+  AD8232 ECG | Arduino Pin
+  3.3V      -> 3.3V
+  GND       -> GND
+  OUTPUT    -> A0
+  SDN       -> 3.3V
+  ______________________
+  Push Button
+  D2        -> GND
 */
 
 #include <Wire.h>
@@ -28,62 +29,62 @@ D2 -> gnd
 #include <Adafruit_SSD1306.h>
 #include "MAX30105.h"
 
-//KONFIGURACJA SPRZĘTU 
+// HARDWARE CONFIGURATION
 #define I2C_ADDRESS 0x3C
 #define BUTTON_PIN 2
 #define ECG_OUTPUT A0
-#define SCREEN_WIDTH 128 
-#define SCREEN_HEIGHT 64 
-#define OLED_RESET -1 
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET -1
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 MAX30105 max30102;
 
-// ZMIENNE GŁÓWNE (SYSTEMOWE) 
-bool trybEKG = true; // true = pokazuje wykres EKG, false = 20-sekundowy pomiar z palca
-bool ostatniStanPrzycisku = HIGH;
+// SYSTEM STATE VARIABLES
+bool ecgMode = true; // true = live ECG waveform, false = 20-second pulse oximeter measurement
+bool lastButtonState = HIGH;
 
-// ZMIENNE DLA EKG 
+// ECG PLOTTER VARIABLES
 int xPos = 0;
-int lastY = 32; 
+int lastY = 32;
 unsigned long lastEcgSample = 0;
 unsigned long lastScreenRefresh = 0;
 
-// ZMIENNE ALGORYTMU MAX30102 
+// MAX30102 ALGORITHM VARIABLES
 float ir_dc = 0, red_dc = 0;
 float ir_ac = 0, red_ac = 0;
 long lastBeatTime = 0;
 bool beatDetected = false;
-float threshold = 25.0; // Próg czułości
+float threshold = 25.0; // Beat detection sensitivity threshold
 
-const unsigned long CZAS_POMIARU = 20000; // 20 sekund pomiaru
+const unsigned long MEASUREMENT_DURATION = 20000; // 20-second measurement window
 unsigned long startTime = 0;
-float sumaBPM = 0, sumaSpO2 = 0;
-int liczbaUderzen = 0; 
-bool trwaPomiar = false;
+float totalBPM = 0, totalSpO2 = 0;
+int beatCount = 0;
+bool isMeasuring = false;
 
-// Funkcja rysująca pasek postępu
-void rysujPasekGraficzny(int procent) {
+// Draws the graphical progress bar on the OLED display
+void drawProgressBar(int percent) {
   display.setTextSize(1);
   display.setCursor(0, 40);
-  display.print("Postep: ");
-  display.print(procent);
-  display.print("%");
+  display.print(F("Progress: "));
+  display.print(percent);
+  display.print(F("%"));
 
-  // Rysujemy ramkę paska (x, y, szerokość, wysokość)
-  display.drawRect(0, 50, 128, 12, WHITE); 
-  
-  // Wypełniamy środek w zależności od procentów
-  int szerokoscWypelnienia = map(procent, 0, 100, 0, 124);
-  display.fillRect(2, 52, szerokoscWypelnienia, 8, WHITE);
+  // Draw outer frame (x, y, width, height)
+  display.drawRect(0, 50, 128, 12, WHITE);
+
+  // Fill inner bar proportionally to completion percentage
+  int fillWidth = map(percent, 0, 100, 0, 124);
+  display.fillRect(2, 52, fillWidth, 8, WHITE);
 }
 
-// Funkcja resetująca dane i odpalająca stoper na nowe 20s
-void startNowyPomiar() {
-  sumaBPM = 0; 
-  sumaSpO2 = 0; 
-  liczbaUderzen = 0;
-  trwaPomiar = true;
+// Resets accumulators and starts a new 20-second measurement timer
+void startNewMeasurement() {
+  totalBPM = 0;
+  totalSpO2 = 0;
+  beatCount = 0;
+  isMeasuring = true;
   startTime = millis();
   lastScreenRefresh = millis();
   lastBeatTime = millis();
@@ -96,40 +97,40 @@ void setup() {
   pinMode(BUTTON_PIN, INPUT_PULLUP);
 
   Wire.begin();
-  Wire.setClock(400000); // Szybkie odświeżanie ekranu graficznego
+  Wire.setClock(400000); // Fast 400 kHz I2C for smooth OLED refresh
 
-  if(!display.begin(SSD1306_SWITCHCAPVCC, I2C_ADDRESS)) {
-    Serial.println(F("OLED fail"));
-    for(;;);
+  if (!display.begin(SSD1306_SWITCHCAPVCC, I2C_ADDRESS)) {
+    Serial.println(F("OLED initialization failed"));
+    for (;;);
   }
   display.clearDisplay();
   display.setTextColor(WHITE);
 
   display.setTextSize(1);
   display.setCursor(10, 20);
-  display.println(F("Inicjalizacja..."));
+  display.println(F("Initializing..."));
   display.display();
 
   if (!max30102.begin(Wire, I2C_SPEED_FAST)) {
     display.clearDisplay();
-    display.setCursor(0,0);
-    display.println(F("Blad MAX30102!"));
+    display.setCursor(0, 0);
+    display.println(F("MAX30102 Error!"));
     display.display();
     while (1);
   }
-  max30102.setup(40, 4, 2, 100, 411, 4096); 
+  max30102.setup(40, 4, 2, 100, 411, 4096);
 
-  // Wstępne napełnienie filtra
-  for(int i=0; i<100; i++) {
+  // Pre-seed the DC baseline filter
+  for (int i = 0; i < 100; i++) {
     ir_dc = max30102.getIR();
     red_dc = max30102.getRed();
   }
 
   display.clearDisplay();
-  display.setCursor(0,0);
-  display.println(F("SYSTEM GOTOWY"));
-  display.println(F("Kliknij D2 aby"));
-  display.println(F("zmienic tryb."));
+  display.setCursor(0, 0);
+  display.println(F("SYSTEM READY"));
+  display.println(F("Press D2 to"));
+  display.println(F("switch mode."));
   display.display();
   delay(2000);
   display.clearDisplay();
@@ -138,38 +139,37 @@ void setup() {
 void loop() {
   unsigned long currentTime = millis();
 
-  // 1. OBSŁUGA PRZYCISKU (Przełączanie EKG <-> Pulsoksymetr)
-  bool stanPrzycisku = digitalRead(BUTTON_PIN);
-  if (stanPrzycisku == LOW && ostatniStanPrzycisku == HIGH) {
-    delay(50); // Debouncing
-    trybEKG = !trybEKG; // Zmiana trybu
-    
+  // 1. BUTTON HANDLING (Toggle ECG <-> Pulse Oximeter)
+  bool buttonState = digitalRead(BUTTON_PIN);
+  if (buttonState == LOW && lastButtonState == HIGH) {
+    delay(50); // Debounce delay
+    ecgMode = !ecgMode;
+
     display.clearDisplay();
-    if(trybEKG) {
-      xPos = 0; // Przygotowanie wykresu EKG
+    if (ecgMode) {
+      xPos = 0; // Reset ECG waveform cursor
     } else {
-      startNowyPomiar(); // Uruchamia Twój algorytm 20s
+      startNewMeasurement(); // Start 20-second SpO2/BPM measurement
     }
     display.display();
   }
-  ostatniStanPrzycisku = stanPrzycisku;
+  lastButtonState = buttonState;
 
+  // 2. MAIN OPERATING MODES
+  if (ecgMode) {
 
-  // 2. GŁÓWNA LOGIKA TRYBÓW
-  if (trybEKG) {
-    
-    // TRYB EKG (Wykres Rysowany na Żywo)
+    // ECG MODE (Live Scrolling Waveform)
     if (currentTime - lastEcgSample >= 10) {
       lastEcgSample = currentTime;
-      
-      int suroweEcg = analogRead(ECG_OUTPUT);
-      int yPos = map(suroweEcg, 200, 800, 63, 0); 
-      yPos = constrain(yPos, 0, 63); 
+
+      int rawEcg = analogRead(ECG_OUTPUT);
+      int yPos = map(rawEcg, 200, 800, 63, 0);
+      yPos = constrain(yPos, 0, 63);
 
       if (xPos > 0) {
         display.drawLine(xPos - 1, lastY, xPos, yPos, WHITE);
       }
-      
+
       lastY = yPos;
       xPos++;
 
@@ -185,16 +185,17 @@ void loop() {
     }
 
   } else {
-    
-    // TRYB PULSOKSYMETR 
-    if (trwaPomiar) {
-      max30102.check(); 
+
+    // PULSE OXIMETER MODE
+    if (isMeasuring) {
+      max30102.check();
 
       while (max30102.available()) {
         long ir_raw = max30102.getIR();
         long red_raw = max30102.getRed();
         max30102.nextSample();
 
+        // Exponential moving average (EMA) filter to separate DC and AC components
         ir_dc = (ir_dc * 0.95) + (ir_raw * 0.05);
         red_dc = (red_dc * 0.95) + (red_raw * 0.05);
         float current_ir_ac = ir_raw - ir_dc;
@@ -204,71 +205,71 @@ void loop() {
           beatDetected = true;
           long timeDifference = currentTime - lastBeatTime;
 
+          // Accept physiological heart rates between 40 BPM (1500 ms) and 200 BPM (300 ms)
           if (timeDifference > 300 && timeDifference < 1500) {
-            float aktualneBPM = 60000.0 / timeDifference;
-            
+            float currentBPM = 60000.0 / timeDifference;
+
             ir_ac = current_ir_ac;
             red_ac = current_red_ac;
             float R = (red_ac / red_dc) / (ir_ac / ir_dc);
-            float aktualneSpO2 = 110.0 - (25.0 * R);
-            if (aktualneSpO2 > 99.0) aktualneSpO2 = 99.0;
+            float currentSpO2 = 110.0 - (25.0 * R);
+            if (currentSpO2 > 99.0) currentSpO2 = 99.0;
 
-            if (aktualneSpO2 > 50.0) {
-              sumaBPM += aktualneBPM;
-              sumaSpO2 += aktualneSpO2;
-              liczbaUderzen++; 
+            if (currentSpO2 > 50.0) {
+              totalBPM += currentBPM;
+              totalSpO2 += currentSpO2;
+              beatCount++;
             }
           }
           lastBeatTime = currentTime;
         }
 
         if (current_ir_ac < 0) {
-          beatDetected = false; 
+          beatDetected = false;
         }
-      } 
+      }
 
-      // Płynna aktualizacja ekranu w trakcie pomiaru (co 250ms)
+      // Smooth UI update during measurement (every 250 ms)
       if (currentTime - lastScreenRefresh > 250) {
         lastScreenRefresh = currentTime;
-        unsigned long uplynelo = currentTime - startTime;
-        
-        int postep = (uplynelo * 100) / CZAS_POMIARU;
-        if (postep > 100) postep = 100;
+        unsigned long elapsed = currentTime - startTime;
+
+        int progress = (elapsed * 100) / MEASUREMENT_DURATION;
+        if (progress > 100) progress = 100;
 
         display.clearDisplay();
         display.setTextSize(2);
         display.setCursor(0, 0);
-        display.println(F("POMIAR..."));
-        
+        display.println(F("MEASURING"));
+
         display.setTextSize(1);
         display.setCursor(0, 25);
-        display.print(F("Zlapane pulsy: ")); 
-        display.print(liczbaUderzen);
-        
-        rysujPasekGraficzny(postep); // nowy, śliczny pasek!
+        display.print(F("Detected beats: "));
+        display.print(beatCount);
+
+        drawProgressBar(progress);
         display.display();
 
-        // Koniec czasu 20 sekund
-        if (uplynelo >= CZAS_POMIARU) {
-          trwaPomiar = false;
+        // End of 20-second measurement window
+        if (elapsed >= MEASUREMENT_DURATION) {
+          isMeasuring = false;
           display.clearDisplay();
           display.setTextSize(2);
 
-          if (liczbaUderzen >= 5) {
-            display.setCursor(0, 0);  display.println(F("WYNIK:"));
-            display.setCursor(0, 25); display.print(F("BPM: "));  display.println((int)(sumaBPM / liczbaUderzen));
-            display.setCursor(0, 45); display.print(F("SpO2:")); display.print((int)(sumaSpO2 / liczbaUderzen)); display.println(F("%"));
+          if (beatCount >= 5) {
+            display.setCursor(0, 0);  display.println(F("RESULT:"));
+            display.setCursor(0, 25); display.print(F("BPM: "));  display.println((int)(totalBPM / beatCount));
+            display.setCursor(0, 45); display.print(F("SpO2:")); display.print((int)(totalSpO2 / beatCount)); display.println(F("%"));
           } else {
-            display.setCursor(0, 0);  display.println(F("BLAD!"));
+            display.setCursor(0, 0);  display.println(F("ERROR!"));
             display.setTextSize(1);
-            display.setCursor(0, 25); display.println(F("Palec uciekl lub"));
-            display.setCursor(0, 35); display.println(F("zbyt mocny docisk."));
+            display.setCursor(0, 25); display.println(F("Finger moved or"));
+            display.setCursor(0, 35); display.println(F("pressure too high."));
           }
           display.display();
         }
       }
-    } 
-    // Jeśli !trwaPomiar, ekran po prostu trzyma wyświetlony ostateczny wynik,
-    // dopóki użytkownik nie naciśnie przycisku D2.
+    }
+    // When !isMeasuring, the screen holds the final result until D2 is pressed again
   }
 }
